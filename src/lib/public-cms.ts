@@ -1,4 +1,6 @@
-import { collectPublicMedia, collectPublishedProjects, type PublicMediaItem, type PublicProjectItem } from './public-media';
+import { collectPublicMedia, collectPublishedProjects, type PublicAlbum, type PublicMediaItem, type PublicProduct, type PublicProjectItem } from './public-media';
+
+export type { PublicAlbum, PublicProduct };
 
 export type PublicProject = PublicProjectItem;
 
@@ -29,6 +31,8 @@ export type PublicCmsData = {
     stories: PublicStory[];
     projects: PublicProject[];
     events: PublicEvent[];
+    albums: PublicAlbum[];
+    products: PublicProduct[];
 };
 
 function asArray<T>(value: unknown): T[] {
@@ -48,6 +52,8 @@ export async function fetchPublicCms(): Promise<PublicCmsData> {
         media?: PublicMediaItem[] | null;
         events?: PublicEvent[] | null;
         projects?: PublicProject[] | null;
+        albums?: unknown;
+        products?: unknown;
     };
 
     if (!response.ok) {
@@ -59,6 +65,8 @@ export async function fetchPublicCms(): Promise<PublicCmsData> {
     const stories = asArray<PublicStory>(payload.stories).filter((story) => Boolean(story?.id && story.title));
     const projects = collectPublishedProjects(payload);
     const events = asArray<PublicEvent>(payload.events).filter((event) => Boolean(event?.id && event.title));
+    const albums = asArray<PublicAlbum>(payload.albums).filter((album) => Boolean(album?.id && album.title));
+    const products = asArray<PublicProduct>(payload.products).filter((product) => Boolean(product?.id && product.name));
 
     if (
         typeof payload.error === 'string' &&
@@ -70,5 +78,5 @@ export async function fetchPublicCms(): Promise<PublicCmsData> {
         throw new Error(payload.error);
     }
 
-    return { media, stories, projects, events };
+    return { media, stories, projects, events, albums, products };
 }

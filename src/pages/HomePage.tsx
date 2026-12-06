@@ -5,12 +5,48 @@ import { motion } from 'framer-motion';
 import styles from './HomePage.module.css';
 import AnimatedCounter from '@/components/AnimatedCounter';
 import EmpowerSlogan from '@/components/EmpowerSlogan';
+import MediaLightbox from '@/components/media/MediaLightbox';
+import MediaVideo from '@/components/media/MediaVideo';
 import { fetchPublicCms } from '@/lib/public-cms';
 import type { PublicMediaItem } from '@/lib/public-media';
 
 const DonationModal = lazy(() => import('@/components/DonationModal'));
 
 type PublicMedia = PublicMediaItem;
+
+type MarqueeImage = { src: string; alt: string };
+
+const FALLBACK_ROW_A: MarqueeImage[] = [
+    { src: '/images/agr-photo-1.jpg', alt: 'Girls in Rise Sanctuary' },
+    { src: '/images/agr-photo-3.jpg', alt: 'Educational support session' },
+    { src: '/images/about-us.jpg', alt: 'About African Girl Rise' },
+    { src: '/images/program-3.jpg', alt: 'Program in action' },
+];
+const FALLBACK_ROW_B: MarqueeImage[] = [
+    { src: '/images/agr-photo-2.jpg', alt: 'Community gathering' },
+    { src: '/images/agr-photo-4.jpg', alt: 'Mentorship programme' },
+    { src: '/images/worthy-dream.jpg', alt: 'A worthy dream' },
+    { src: '/images/hero-bg.jpg', alt: 'Girls rising' },
+];
+
+/** Repeat a row until it is long enough to fill wide screens, then double it for a seamless loop. */
+function loopRow(row: MarqueeImage[]): MarqueeImage[] {
+    if (row.length === 0) return [];
+    const filled: MarqueeImage[] = [];
+    while (filled.length < 6) filled.push(...row);
+    return [...filled, ...filled];
+}
+
+/**
+ * Home page imagery comes from the admin's latest uploads. The bundled stock
+ * photos are only used before anything has been uploaded.
+ */
+function buildMarqueeRows(images: PublicMedia[]): [MarqueeImage[], MarqueeImage[]] {
+    if (images.length === 0) return [FALLBACK_ROW_A, FALLBACK_ROW_B];
+    const latest = images.slice(0, 16).map((item) => ({ src: item.url, alt: item.description || 'African Girl Rise moment' }));
+    if (latest.length < 4) return [latest, [...latest].reverse()];
+    return [latest.filter((_, i) => i % 2 === 0), latest.filter((_, i) => i % 2 === 1)];
+}
 
 const impactStats = [
     {
@@ -86,6 +122,11 @@ const trustStrip = [
 export default function HomePage() {
     const [isDonationModalOpen, setIsDonationModalOpen] = useState(false);
     const [media, setMedia] = useState<PublicMedia[]>([]);
+    const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+    const uploadedImages = media.filter((item) => item.type === 'image');
+    const recentMedia = media.slice(0, 6);
+    const [marqueeRowA, marqueeRowB] = buildMarqueeRows(uploadedImages);
+    const heroImage = uploadedImages[0];
 
     useEffect(() => {
         let mounted = true;
@@ -93,7 +134,7 @@ export default function HomePage() {
         fetchPublicCms()
             .then((data) => {
                 if (!mounted) return;
-                setMedia(data.media.slice(0, 8));
+                setMedia(data.media);
             })
             .catch(() => {
                 if (mounted) setMedia([]);
@@ -151,7 +192,11 @@ export default function HomePage() {
                             <span className={styles.panelBadge}>Girl-led, community-rooted</span>
                         </div>
 
-                        <img src="/images/agr-photo-2.jpg" alt="African Girl Rise community gathering" className={styles.heroImage} />
+                        <img
+                            src={heroImage?.url || '/images/agr-photo-2.jpg'}
+                            alt={heroImage?.description || 'African Girl Rise community gathering'}
+                            className={styles.heroImage}
+                        />
 
                         <div className={styles.heroPanelBody}>
                             <h2 className={styles.heroPanelTitle}>A modern protection network for girls who cannot afford to be missed.</h2>
@@ -177,7 +222,7 @@ export default function HomePage() {
                 <div className={styles.sectionIntroRow}>
                     <div>
                         <span className="subheading">Impact</span>
-                        <h2 className="heading-section">Numbers with consequence.</h2>
+                        <h2 className="heading-section">Numbers with <em>consequence</em>.</h2>
                     </div>
                     <p className={styles.sectionTextCompact}>
                         Every figure represents girls who stayed in class, found support, or accessed advocacy when it counted.
@@ -204,64 +249,50 @@ export default function HomePage() {
                 </div>
             </motion.section>
 
-            {/* ─── Image Marquee ─── */}
-            {(() => {
-                const rowA = [
-                    { src: '/images/agr-photo-1.jpg', alt: 'Girls in Rise Sanctuary' },
-                    { src: '/images/agr-photo-3.jpg', alt: 'Educational support session' },
-                    { src: '/images/about-us.jpg',    alt: 'About African Girl Rise' },
-                    { src: '/images/program-3.jpg',   alt: 'Program in action' },
-                ];
-                const rowB = [
-                    { src: '/images/agr-photo-2.jpg', alt: 'Community gathering' },
-                    { src: '/images/agr-photo-4.jpg', alt: 'Mentorship programme' },
-                    { src: '/images/worthy-dream.jpg',alt: 'A worthy dream' },
-                    { src: '/images/hero-bg.jpg',     alt: 'Girls rising' },
-                ];
-                const dupeRow = (arr: typeof rowA) => [...arr, ...arr, ...arr];
-                return (
-                    <section className={styles.imageMarqueeSection} aria-hidden="true">
-                        <div className={styles.imageMarqueeTrack}>
-                            {dupeRow(rowA).map((img, i) => (
-                                <div key={`a-${i}`} className={styles.imageMarqueeItem}>
-                                    <img src={img.src} alt={img.alt} />
-                                </div>
-                            ))}
+            {/* ─── Image Marquee: latest admin uploads ─── */}
+            <section className={styles.imageMarqueeSection} aria-hidden="true">
+                <div className={styles.imageMarqueeTrack}>
+                    {loopRow(marqueeRowA).map((img, i) => (
+                        <div key={`a-${i}`} className={styles.imageMarqueeItem}>
+                            <img src={img.src} alt={img.alt} loading="lazy" />
                         </div>
-                        <div className={`${styles.imageMarqueeTrack} ${styles.imageMarqueeTrackReverse}`}>
-                            {dupeRow(rowB).map((img, i) => (
-                                <div key={`b-${i}`} className={styles.imageMarqueeItem}>
-                                    <img src={img.src} alt={img.alt} />
-                                </div>
-                            ))}
+                    ))}
+                </div>
+                <div className={`${styles.imageMarqueeTrack} ${styles.imageMarqueeTrackReverse}`}>
+                    {loopRow(marqueeRowB).map((img, i) => (
+                        <div key={`b-${i}`} className={styles.imageMarqueeItem}>
+                            <img src={img.src} alt={img.alt} loading="lazy" />
                         </div>
-                    </section>
-                );
-            })()}
+                    ))}
+                </div>
+            </section>
 
-            {media.length > 0 && (
+            {recentMedia.length > 0 && (
                 <motion.section className={styles.gallerySection} initial={{ opacity: 0, y: 18 }} whileInView={{ opacity: 1, y: 0 }} transition={{ duration: 0.55 }} viewport={{ once: true, amount: 0.18 }}>
                     <div className={styles.sectionIntroRow}>
                         <div>
                             <span className="subheading">Gallery</span>
-                            <h2 className="heading-section">Recent moments from the field.</h2>
+                            <h2 className="heading-section">Recent moments from the <em>field</em>.</h2>
                         </div>
                         <Link to="/gallery" className={styles.inlineAction}>
                             View gallery <ArrowRight size={16} />
                         </Link>
                     </div>
                     <div className={styles.galleryGrid}>
-                        {media.map((item) => (
+                        {recentMedia.map((item, index) => (
                             <figure key={item.id} className={styles.galleryItem}>
                                 {item.type === 'video' ? (
-                                    <video src={item.url} controls playsInline className={styles.galleryMedia} />
+                                    <MediaVideo src={item.url} className={styles.galleryMedia} />
                                 ) : (
-                                    <img src={item.url} alt={item.description || 'African Girl Rise gallery moment'} className={styles.galleryMedia} loading="lazy" />
+                                    <button type="button" className={styles.galleryButton} onClick={() => setViewerIndex(index)} aria-label="View full size">
+                                        <img src={item.url} alt={item.description || 'African Girl Rise gallery moment'} className={styles.galleryMedia} loading="lazy" />
+                                    </button>
                                 )}
                                 {item.description && <figcaption>{item.description}</figcaption>}
                             </figure>
                         ))}
                     </div>
+                    <MediaLightbox items={recentMedia} index={viewerIndex} onChange={setViewerIndex} />
                 </motion.section>
             )}
 
@@ -269,7 +300,7 @@ export default function HomePage() {
                 <div className={styles.sectionIntroRow}>
                     <div>
                         <span className="subheading">Programs</span>
-                        <h2 className="heading-section">Four pathways. One clear mission.</h2>
+                        <h2 className="heading-section">Four pathways. <em>One clear mission.</em></h2>
                     </div>
                     <Link to="/programs" className={styles.inlineAction}>
                         View all programs <ArrowRight size={16} />
@@ -302,7 +333,7 @@ export default function HomePage() {
             <section className={styles.featureSection}>
                 <div className={styles.featureCopy}>
                     <span className="subheading">Built for trust</span>
-                    <h2 className="heading-section">Professional enough for partners. Human enough for the girls we serve.</h2>
+                    <h2 className="heading-section">Professional enough for partners. <em>Human enough for the girls we serve.</em></h2>
                     <p className={styles.sectionText}>
                         African Girl Rise operates with transparency, measurable outcomes, and an unshakeable commitment to the communities we serve. Every program is designed to meet girls where they are — and carry them further than the world said they could go.
                     </p>

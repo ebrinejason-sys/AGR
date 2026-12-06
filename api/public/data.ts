@@ -10,6 +10,7 @@ type MediaRecord = {
     type: 'image' | 'video';
     description: string | null;
     event_id?: string | null;
+    album_id?: string | null;
     created_at?: string | null;
     display_order?: number | null;
     sort_order?: number | null;
@@ -52,7 +53,7 @@ async function loadOrderedRows(
 async function loadMediaRows(supabase: ReturnType<typeof getAdminSupabase>) {
     const detailed = await supabase
         .from('media')
-        .select('id, url, type, description, event_id, created_at')
+        .select('id, url, type, description, event_id, album_id, created_at')
         .order('created_at', { ascending: false });
 
     if (!detailed.error) return detailed;
@@ -61,6 +62,23 @@ async function loadMediaRows(supabase: ReturnType<typeof getAdminSupabase>) {
     // `data || []`, so the public site looked empty while admin uploads existed.
     console.warn('GET /api/public/data media select with event_id failed, retrying:', detailed.error.message);
     return supabase.from('media').select('*').order('created_at', { ascending: false });
+}
+
+// Albums and products arrive with a later migration; a missing table must not
+// take the rest of the public site down, so these load best-effort.
+async function loadOptionalRows(
+    supabase: ReturnType<typeof getAdminSupabase>,
+    table: 'albums' | 'products',
+) {
+    const query = table === 'products'
+        ? supabase.from('products').select('*').eq('status', 'published').order('sort_order', { ascending: true }).order('created_at', { ascending: false })
+        : supabase.from('albums').select('*').order('sort_order', { ascending: true }).order('created_at', { ascending: false });
+    const { data, error } = await query;
+    if (error) {
+        console.warn(`GET /api/public/data ${table} unavailable:`, error.message);
+        return [] as Array<Record<string, unknown>>;
+    }
+    return (data || []) as Array<Record<string, unknown>>;
 }
 
 export default async function handler(_req: VercelRequest, res: VercelResponse) {
@@ -73,11 +91,13 @@ export default async function handler(_req: VercelRequest, res: VercelResponse) 
         const supabase = getAdminSupabase();
         await ensureMediaBucketPublic(supabase);
 
-        const [storiesRes, mediaRes, projectsRes, eventsRes] = await Promise.all([
+        const [storiesRes, mediaRes, projectsRes, eventsRes, albumRows, productRows] = await Promise.all([
             loadOrderedRows(supabase, 'stories', 'created_at', false),
             loadMediaRows(supabase),
             loadOrderedRows(supabase, 'projects', 'pillar_number', true),
             loadOrderedRows(supabase, 'events', 'event_date', true),
+            loadOptionalRows(supabase, 'albums'),
+            loadOptionalRows(supabase, 'products'),
         ]);
 
         const queryErrors = [storiesRes.error, mediaRes.error, projectsRes.error, eventsRes.error]
@@ -140,11 +160,15 @@ export default async function handler(_req: VercelRequest, res: VercelResponse) 
 
         const projects = await withAccessibleMediaUrls(supabase, projectsRes.data || [], ['image_url']);
 
+        const products = await withAccessibleMediaUrls(supabase, productRows, ['image_url']);
+
         return res.json({
             stories,
             media,
             projects,
             events,
+            albums: albumRows,
+            products,
         });
     } catch (err) {
         console.error('GET /api/public/data error:', err);
